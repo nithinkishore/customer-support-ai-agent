@@ -325,6 +325,15 @@ The project demonstrates how AI agents can support business operations by:
 - Reducing manual effort for routine support activities.
 - Establishing a modular foundation for enterprise AI customer-service solutions.
 
+## Testing & Quality Assurance
+
+- 49 automated tests passed
+- 97% code coverage
+- Customer-level authorization testing
+- Database and RAG validation
+
+[View the complete Testing Report](TESTING_REPORT.md)
+
 ## Author
 
 **Nithin Kishore R S**
