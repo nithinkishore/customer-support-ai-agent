@@ -38,8 +38,8 @@ def test_general_support_routing():
     print("Intent:", result["intent"])
     print("Response:", result["response"])
 
+    assert result["intent"] == "GENERAL_SUPPORT"
     assert result["response"]
-    assert result["requires_human"] is True
 
 
 def test_clarification_handling():

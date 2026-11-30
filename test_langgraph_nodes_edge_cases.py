@@ -40,12 +40,23 @@ def test_policy_query_escalates_when_llm_returns_empty_response(monkeypatch):
         "initialize_rag",
         lambda: (lambda query, top_k=3: ["Returns are accepted within 7 days."]),
     )
+    # The Groq SDK uses client.chat.completions.create(...).
+    # Return the same response shape that the SDK normally returns.
+    fake_response = SimpleNamespace(
+        choices=[
+            SimpleNamespace(
+                message=SimpleNamespace(content="")
+            )
+        ]
+    )
+
+    def fake_create(**kwargs):
+        return fake_response
+
     monkeypatch.setattr(
-        nodes.client,
-        "chat",
-        lambda model, messages: SimpleNamespace(
-            message=SimpleNamespace(content="")
-        ),
+        nodes.client.chat.completions,
+        "create",
+        fake_create,
     )
 
     state = {

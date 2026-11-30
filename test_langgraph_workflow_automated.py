@@ -1,5 +1,3 @@
-from types import SimpleNamespace
-
 import pytest
 
 from app.agent.langgraph_agent import nodes
@@ -137,13 +135,9 @@ def test_policy_rag_workflow_success(monkeypatch):
         lambda: (lambda query, top_k=3: retrieved),
     )
     monkeypatch.setattr(
-        nodes.client,
-        "chat",
-        lambda model, messages: SimpleNamespace(
-            message=SimpleNamespace(
-                content="Customers can request a return within 7 days of delivery."
-            )
-        ),
+        nodes,
+        "generate_policy_answer",
+        lambda messages: "Customers can request a return within 7 days of delivery.",
     )
 
     graph = build_customer_support_graph()
@@ -168,10 +162,10 @@ def test_policy_query_escalates_when_no_chunks_are_retrieved(monkeypatch):
         lambda: (lambda query, top_k=3: []),
     )
 
-    def unexpected_chat(**kwargs):
+    def unexpected_answer_generation(messages):
         pytest.fail("LLM should not be called when retrieval returns no chunks.")
 
-    monkeypatch.setattr(nodes.client, "chat", unexpected_chat)
+    monkeypatch.setattr(nodes, "generate_policy_answer", unexpected_answer_generation)
 
     graph = build_customer_support_graph()
     result = graph.invoke(make_state(query="Do you provide lifetime warranty?"))
@@ -193,15 +187,11 @@ def test_policy_query_escalates_when_answer_indicates_missing_information(monkey
         lambda: (lambda query, top_k=3: ["General returns policy text."]),
     )
     monkeypatch.setattr(
-        nodes.client,
-        "chat",
-        lambda model, messages: SimpleNamespace(
-            message=SimpleNamespace(
-                content=(
-                    "The available policy context does not explicitly mention "
-                    "warranty information. Please contact human customer support."
-                )
-            )
+        nodes,
+        "generate_policy_answer",
+        lambda messages: (
+            "The available policy context does not explicitly mention "
+            "warranty information. Please contact human customer support."
         ),
     )
 

@@ -2,16 +2,26 @@
 import re
 from functools import lru_cache
 
-from ollama import Client
+import os
+
+from dotenv import load_dotenv
+from groq import Groq
 
 from app.agent.intent_classifier import classify_intent
 from app.agent.tools import check_order_status
 from app.agent.langgraph_agent.state import CustomerSupportState
 
 
-# Ollama configuration
-client = Client(host="http://localhost:11434")
-MODEL = "qwen3:4b"
+# Groq configuration
+load_dotenv()
+
+GROQ_API_KEY = os.getenv("GROQ_API_KEY")
+
+if not GROQ_API_KEY:
+    raise ValueError("GROQ_API_KEY not found in .env file")
+
+client = Groq(api_key=GROQ_API_KEY)
+MODEL = "openai/gpt-oss-120b"
 
 
 @lru_cache(maxsize=1)
@@ -42,6 +52,16 @@ Policy answering rules:
    or cancellation.
 6. Be polite, concise and professional.
 """
+
+
+def generate_policy_answer(messages):
+    """Generate a policy answer using the Groq API."""
+    result = client.chat.completions.create(
+        model=MODEL,
+        messages=messages,
+        temperature=0.2,
+    )
+    return result.choices[0].message.content
 
 
 def classification_node(state: CustomerSupportState):
@@ -112,7 +132,7 @@ def order_tracking_node(state: CustomerSupportState):
 
 
 def policy_query_node(state: CustomerSupportState):
-    """Retrieve policy context and generate an answer using Qwen3."""
+    """Retrieve policy context and generate an answer using Groq."""
 
     try:
         search_knowledge_base = initialize_rag()
@@ -157,28 +177,43 @@ def policy_query_node(state: CustomerSupportState):
             },
         ]
 
-        result = client.chat(
-            model=MODEL,
-            messages=messages,
-        )
-
-        answer = result.message.content
+        answer = generate_policy_answer(messages)
 
         if not answer:
             raise RuntimeError("The LLM returned an empty response.")
 
         # Flag answers that indicate the knowledge base cannot confirm
         # the requested information and a human agent should assist.
+        answer_lower = answer.lower().replace("’", "'").replace("‘", "'")
+        unavailable_indicators = [
+            "isn't available in our policy documents",
+            "is not available in our policy documents",
+            "not available in our policy documents",
+            "isn't covered in our policy documents",
+            "is not covered in our policy documents",
+            "not covered in our policy documents",
+            "isn't covered in our policy",
+            "is not covered in our policy",
+            "not covered in our policy",
+            "information is unavailable",
+            "information isn't available",
+            "information is not available",
+            "does not contain information",
+            "doesn't contain information",
+            "cannot provide details",
+            "can't provide details",
+            "not explicitly answer",
+            "not explicitly mentioned",
+            "not mentioned in our policy",
+            "contact human customer support",
+            "contact our human customer support",
+            "contact our human support team",
+            "please contact human support",
+        ]
+
         requires_human = any(
-            phrase in answer.lower()
-            for phrase in [
-                "cannot provide",
-                "not explicitly mention",
-                "information is unavailable",
-                "contacting human customer support",
-                "contact human support",
-                "contact customer support",
-            ]
+            phrase in answer_lower
+            for phrase in unavailable_indicators
         )
 
         return {
