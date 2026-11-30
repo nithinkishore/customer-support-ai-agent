@@ -35,28 +35,21 @@ def test_initialize_rag_imports_and_indexes_knowledge_base(monkeypatch):
 
 def test_policy_query_escalates_when_llm_returns_empty_response(monkeypatch):
     """An empty model response must be treated as an error and escalated."""
+
     monkeypatch.setattr(
         nodes,
         "initialize_rag",
-        lambda: (lambda query, top_k=3: ["Returns are accepted within 7 days."]),
+        lambda: (
+            lambda query, top_k=3: [
+                "Returns are accepted within 7 days."
+            ]
+        ),
     )
-    # The Groq SDK uses client.chat.completions.create(...).
-    # Return the same response shape that the SDK normally returns.
-    fake_response = SimpleNamespace(
-        choices=[
-            SimpleNamespace(
-                message=SimpleNamespace(content="")
-            )
-        ]
-    )
-
-    def fake_create(**kwargs):
-        return fake_response
 
     monkeypatch.setattr(
-        nodes.client.chat.completions,
-        "create",
-        fake_create,
+        nodes,
+        "generate_policy_answer",
+        lambda messages: "",
     )
 
     state = {

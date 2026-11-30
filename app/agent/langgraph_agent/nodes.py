@@ -6,22 +6,48 @@ import os
 
 from dotenv import load_dotenv
 from groq import Groq
+from ollama import Client as OllamaClient
 
 from app.agent.intent_classifier import classify_intent
 from app.agent.tools import check_order_status
 from app.agent.langgraph_agent.state import CustomerSupportState
 
 
-# Groq configuration
+# Load local .env values. On Streamlit Cloud, secrets are read separately below.
 load_dotenv()
 
-GROQ_API_KEY = os.getenv("GROQ_API_KEY")
 
-if not GROQ_API_KEY:
-    raise ValueError("GROQ_API_KEY not found in .env file")
+def get_groq_api_key():
+    """Read the Groq key from environment variables or Streamlit Secrets."""
+    api_key = os.getenv("GROQ_API_KEY")
+    if api_key:
+        return api_key
 
-client = Groq(api_key=GROQ_API_KEY)
-MODEL = "openai/gpt-oss-120b"
+    # Streamlit Cloud exposes configured secrets through st.secrets.
+    # Catch errors so this module can also be imported outside Streamlit.
+    try:
+        import streamlit as st
+        return st.secrets.get("GROQ_API_KEY")
+    except Exception:
+        return None
+
+
+GROQ_API_KEY = get_groq_api_key()
+
+# Use Groq when a key is configured (Streamlit Cloud or local .env).
+# Otherwise use the local Ollama server for development.
+if GROQ_API_KEY:
+    groq_client = Groq(api_key=GROQ_API_KEY)
+    ollama_client = None
+    LLM_PROVIDER = "groq"
+    MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
+else:
+    groq_client = None
+    ollama_client = OllamaClient(
+        host=os.getenv("OLLAMA_HOST", "http://localhost:11434")
+    )
+    LLM_PROVIDER = "ollama"
+    MODEL = os.getenv("OLLAMA_MODEL", "qwen3:4b")
 
 
 @lru_cache(maxsize=1)
@@ -55,13 +81,21 @@ Policy answering rules:
 
 
 def generate_policy_answer(messages):
-    """Generate a policy answer using the Groq API."""
-    result = client.chat.completions.create(
+    """Generate a policy answer using Groq in the cloud or Ollama locally."""
+    if LLM_PROVIDER == "groq":
+        result = groq_client.chat.completions.create(
+            model=MODEL,
+            messages=messages,
+            temperature=0.2,
+        )
+        return result.choices[0].message.content
+
+    result = ollama_client.chat(
         model=MODEL,
         messages=messages,
-        temperature=0.2,
+        options={"temperature": 0.2},
     )
-    return result.choices[0].message.content
+    return result.message.content
 
 
 def classification_node(state: CustomerSupportState):
