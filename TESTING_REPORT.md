@@ -1,7 +1,7 @@
 # Customer Support AI Agent — Software Testing & Quality Report
 
 **Project:** Customer Support AI Agent  
-**Testing Date:** 29 November 2026  
+**Testing Date:** 30 November 2026  
 **Testing Status:** Passed  
 **Automated Tests:** 49 Passed  
 **Code Coverage:** 97%
@@ -10,23 +10,32 @@
 
 ## 1. Executive Summary
 
-The Customer Support AI Agent underwent automated testing, database validation, security testing and live Streamlit application testing.
+The Customer Support AI Agent underwent automated testing, database validation, security testing, live Streamlit application testing and targeted LangGraph workflow testing.
 
-The testing process verified the main application components, including authentication, intent classification, AI tool execution, database operations, Retrieval-Augmented Generation (RAG), conversation management and customer-level order authorization.
+The previously recorded application test baseline covered authentication, intent classification, AI tool execution, database operations, Retrieval-Augmented Generation (RAG), conversation management and customer-level order authorization. A subsequent targeted LangGraph test run validated the new workflow orchestration, including order tracking, policy RAG, clarification, fallback and error-handling paths.
+
+The historical application-wide test and coverage figures below are retained as the previously recorded baseline. They have not been recalculated as part of the latest targeted LangGraph run.
 
 ### Overall Test Results
 
 | Metric | Result |
 |---|---:|
-| Total automated tests | 49 |
-| Tests passed | 49 |
-| Tests failed | 0 |
-| Overall code coverage | 97% |
-| Total statements measured | 258 |
-| Uncovered statements | 7 |
-| Test execution time | 193.97 seconds |
+| Previously recorded application-wide tests | 49 |
+| Previously recorded application-wide tests passed | 49 |
+| Previously recorded application-wide failures | 0 |
+| Previously recorded application-wide coverage | 97% |
+| Previously recorded statements measured | 258 |
+| Previously recorded uncovered statements | 7 |
+| Previously recorded execution time | 193.97 seconds |
+| Latest targeted LangGraph tests | 13 |
+| Latest targeted LangGraph tests passed | 13 |
+| Latest targeted LangGraph tests failed | 0 |
+| Latest targeted LangGraph package coverage | 100% |
+| Latest targeted LangGraph statements measured | 87 |
+| Latest targeted LangGraph uncovered statements | 0 |
+| Latest targeted LangGraph execution time | 31.93 seconds |
 
-**Overall outcome:** All 49 automated tests passed successfully.
+**Outcome:** The previously recorded application-wide baseline passed all 49 tests. The subsequent targeted LangGraph run also passed all 13 tests, with 100% statement coverage for the LangGraph package. These are separate test runs; they are not presented as a newly verified combined total.
 
 ---
 
@@ -44,6 +53,9 @@ The testing process verified the main application components, including authenti
 | Testing framework | Pytest 9.2.0 |
 | Code coverage | Coverage.py 7.1.5 |
 | Environment | Windows / Python Virtual Environment |
+| Workflow orchestration | LangGraph |
+| LangGraph automated testing | Pytest |
+| LangGraph coverage | Coverage.py / pytest-cov |
 
 ---
 
@@ -92,6 +104,49 @@ The following results were generated using the Pytest coverage report.
 
 ---
 
+## 5. LangGraph Workflow Automated Testing
+
+The latest targeted automated run exercised the LangGraph workflow and its main routing and node behaviours.
+
+### Test scenarios
+
+| Test | Validation | Result |
+|---|---|---|
+| Order tracking workflow success | Routes an order request and returns the expected workflow response | Passed |
+| Authenticated customer ID | Passes the authenticated customer ID to order lookup | Passed |
+| Missing order ID | Handles an order request without an extracted order ID | Passed |
+| Order ID extraction edge case | Avoids treating the plain word “order” as an order ID | Passed |
+| Policy RAG workflow | Executes policy retrieval and response generation path | Passed |
+| No retrieved chunks | Escalates when the knowledge base returns no chunks | Passed |
+| Missing policy information | Escalates when the answer indicates the requested information is unavailable | Passed |
+| RAG / LLM exception | Handles an exception from the policy-query path | Passed |
+| Clarification routing | Sends unclear requests to fallback without running RAG | Passed |
+| Unknown intent | Routes unsupported intent to human-support fallback | Passed |
+| Rule-based classification | Uses classifier rules without LLM fallback | Passed |
+| Additional LangGraph edge cases | Covered by the targeted workflow test module | Passed |
+
+### Latest targeted coverage
+
+| LangGraph module | Statements | Missed | Coverage |
+|---|---:|---:|---:|
+| `app/agent/langgraph_agent/nodes.py` | 50 | 0 | 100% |
+| `app/agent/langgraph_agent/state.py` | 11 | 0 | 100% |
+| `app/agent/langgraph_agent/workflow.py` | 26 | 0 | 100% |
+| `app/agent/langgraph_agent/__init__.py` | 0 | 0 | 100% |
+| **Total** | **87** | **0** | **100%** |
+
+**Latest targeted command:**
+
+```powershell
+pytest -v test_langgraph_workflow_automated.py --cov=app.agent.langgraph_agent --cov-report=term-missing
+```
+
+**Latest targeted result:** 13 passed in 31.93 seconds; 100% statement coverage for the LangGraph package.
+
+This is targeted package coverage, not a refreshed overall application coverage result.
+
+---
+
 ## 5. Database Testing
 
 Database testing validated the following scenarios:
@@ -115,7 +170,7 @@ All three sample orders were successfully associated with the registered custome
 
 ---
 
-## 6. Security Testing
+## 7. Security Testing
 
 Customer-level authorization was validated through automated Python tests and the live Streamlit application.
 
@@ -142,7 +197,7 @@ The application did not disclose the order's customer name, product, status or d
 
 ---
 
-## 7. AI and RAG Validation
+## 8. AI and RAG Validation
 
 The RAG implementation was exercised using customer support knowledge base queries.
 
@@ -160,7 +215,7 @@ The application should avoid presenting unsupported policy information as fact a
 
 ---
 
-## 8. Live Application Testing
+## 9. Live Application Testing
 
 The Streamlit application was manually tested through its user interface.
 
@@ -178,7 +233,7 @@ The application successfully retrieved the updated ORD1001 record for the author
 
 ---
 
-## 9. Test Execution Commands
+## 10. Test Execution Commands
 
 Run the complete automated test suite using:
 
@@ -196,13 +251,14 @@ The HTML report is generated in the `htmlcov` directory.
 
 ---
 
-## 10. Known Limitations and Future Improvements
+## 11. Known Limitations and Future Improvements
 
-Although the automated test suite achieved 97% coverage, additional validation is recommended before production deployment.
+Although the previously recorded application-wide baseline achieved 97% coverage and the latest targeted LangGraph package run achieved 100% coverage, additional validation is recommended before production deployment. A fresh full-suite run is required before reporting a new combined application-wide test count or coverage percentage.
 
 Potential improvements include:
 
-- Additional tests for the remaining uncovered statements.
+- Re-run the complete application test suite after the LangGraph changes and publish a refreshed overall test count and coverage figure.
+- Additional tests for any remaining uncovered statements in the full application.
 - Automated end-to-end tests through the Streamlit interface.
 - Relevance thresholds for RAG retrieval.
 - Explicit validation of unsupported questions and hallucination prevention.
@@ -215,18 +271,22 @@ The current test results should not be interpreted as a complete production secu
 
 ---
 
-## 11. Final Quality Assessment
+## 12. Final Quality Assessment
 
-The Customer Support AI Agent has successfully completed the current automated testing cycle.
+The Customer Support AI Agent has passed its previously recorded application-wide automated test baseline and the subsequent targeted LangGraph workflow test run.
 
-**Final results:**
+**Verified results currently available:**
 
-- 49 automated tests passed.
-- 0 automated test failures.
-- 97% overall code coverage.
-- Customer-level order authorization validated.
-- Database initialization and seeding validated.
+- Previous application-wide baseline: 49 tests passed, 0 failed.
+- Previous application-wide coverage: 97%.
+- Latest targeted LangGraph run: 13 tests passed, 0 failed.
+- Latest targeted LangGraph package coverage: 100% (87 statements, 0 missed).
+- Customer-level order authorization validated in the previously recorded test cycle.
+- Database initialization and seeding validated in the previously recorded test cycle.
 - Live Streamlit functionality manually validated.
+- Order tracking, policy RAG, clarification, fallback and exception paths covered by the targeted LangGraph tests.
+
+**Reporting note:** The 49-test application-wide baseline and the 13-test LangGraph run are separate runs. A new full-suite run is needed before claiming a combined total or refreshed overall coverage percentage.
 
 The project demonstrates practical implementation and testing of an AI-powered customer support workflow using Python, local LLM inference, RAG, SQLite and customer-level access control.
 
@@ -238,4 +298,4 @@ https://customer-support-ai-assistant-nithin.streamlit.app
 
 ---
 
-*Report prepared on 29 November 2026.*
+*Report updated on 30 November 2026.*
