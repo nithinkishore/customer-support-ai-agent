@@ -51,8 +51,13 @@ st.set_page_config(
 def initialize_database_once():
     initialize_database()
 
+    from app.database.seed_db import seed_orders
+    seed_orders()
+
 
 initialize_database_once()
+
+
 
 
 # -----------------------------------------
