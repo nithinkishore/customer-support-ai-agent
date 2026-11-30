@@ -1,10 +1,10 @@
 import json
-import os
+
 import re
 from datetime import datetime
 
 import streamlit as st
-from openai import OpenAI
+
 
 from app.agent.auth import login_customer, register_customer
 from app.agent.tools import check_order_status
@@ -16,6 +16,7 @@ from app.database.chat_repository import (
 )
 from app.database.init_db import initialize_database
 from app.agent.langgraph_agent.workflow import customer_support_graph
+from app.agent.langgraph_agent.nodes import LLM_PROVIDER, MODEL
 # -----------------------------------------
 # RAG: KNOWLEDGE BASE INITIALIZATION
 # -----------------------------------------
@@ -151,65 +152,12 @@ if not st.session_state.get("authenticated", False):
 
 
 # -----------------------------------------
-# 3. OLLAMA CONNECTION AND MODEL
+# 3. AI PROVIDER CONFIGURATION
 # -----------------------------------------
 
-@st.cache_resource
-def get_ai_client():
-    """Create and reuse one Ollama/OpenAI-compatible client per Streamlit process."""
-    api_key = os.getenv("OLLAMA_API_KEY")
-
-    if not api_key:
-        try:
-            api_key = st.secrets["OLLAMA_API_KEY"]
-        except Exception:
-            api_key = None
-
-    if api_key:
-        return (
-            OpenAI(
-                base_url="https://ollama.com/v1",
-                api_key=api_key,
-                timeout=60.0,
-                max_retries=0,
-            ),
-            "deepseek-v4.1-flash",
-            "Ollama Cloud",
-        )
-
-    return (
-        OpenAI(
-            base_url="http://localhost:11434/v1",
-            api_key="ollama",
-            timeout=90.0,
-            max_retries=0,
-        ),
-        "qwen3:4b-instruct",
-        "Local Ollama",
-    )
-
-
-client, MODEL, MODEL_PROVIDER = get_ai_client()
-
-# Keep local Ollama responsive:
-# - Disable Qwen3 reasoning mode for routine support replies.
-# - Keep the model loaded between requests to reduce cold-start latency.
-# - Limit generated tokens and context size to reduce CPU work.
-LOCAL_INFERENCE_OPTIONS = (
-    {
-        "extra_body": {
-            "think": False,
-            "keep_alive": "10m",
-            "options": {
-                "num_predict": 96,
-                "num_ctx": 2048,
-                "temperature": 0.2,
-            },
-        }
-    }
-    if MODEL_PROVIDER == "Local Ollama"
-    else {}
-)
+# Provider and model are configured centrally in nodes.py.
+# Groq is used when GROQ_API_KEY is configured.
+# Otherwise, local Ollama is used.
 
 customer_id = st.session_state.customer_id
 customer_name = st.session_state.customer_name
@@ -339,7 +287,11 @@ elif "messages" not in st.session_state:
 # -----------------------------------------
 
 st.title("🤖 Customer Support AI Assistant")
-st.caption("Powered by LangGraph | Qwen3 4B | Ollama | Python | SQLite")
+provider_name = "Groq" if LLM_PROVIDER == "groq" else "Ollama"
+
+st.caption(
+    f"Powered by LangGraph | {MODEL} | {provider_name} | Python | SQLite"
+)
 st.markdown(
     f"Welcome, **{customer_name}**! Ask me about your order status "
     "or any general customer support question."
@@ -354,8 +306,8 @@ with st.sidebar:
     st.header("Customer Support")
     st.write(f"Signed in as: **{customer_name}**")
     st.write("AI Assistant: Connected")
-    st.write("Provider: Local Ollama via LangGraph")
-    st.write("Model: qwen3:4b")
+    st.write(f"Provider: {provider_name} via LangGraph")
+    st.write(f"Model: {MODEL}")
     st.write("Database: SQLite")
 
     if st.button("Logout", use_container_width=True):
