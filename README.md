@@ -4,7 +4,7 @@ An AI-powered, multi-user customer support application built using **Python, Str
 
 The application combines a locally hosted Large Language Model (LLM), Python business functions, persistent customer data and a policy knowledge base to handle customer enquiries such as order tracking, returns, refunds, delivery and cancellation policies.
 
-The project demonstrates how Generative AI and agentic workflows can be integrated with application logic, database operations and knowledge retrieval to build a practical customer-support solution.
+The project demonstrates how Generative AI and agentic workflows can be integrated with application logic, database operations and knowledge retrieval to build a practical customer-support solution. The current implementation includes a LangGraph workflow that classifies requests and routes order enquiries, policy questions, and unclear or unsupported requests.
 
 ## Project Overview
 
@@ -63,13 +63,22 @@ The knowledge base currently covers:
 
 The assistant is instructed not to invent unsupported policy details. When the knowledge base does not contain the requested information, it directs customers to human support.
 
-### 7. Streamlit Customer Interface
+### 7. LangGraph Agent Orchestration
+- Uses LangGraph `StateGraph` to coordinate the customer-support workflow.
+- Maintains shared state for customer ID, query, intent, response, tool result, clarification and escalation status.
+- Classifies incoming requests before routing them.
+- Routes order-tracking requests to the authenticated order lookup node.
+- Routes policy and general-support questions to the RAG policy-query node.
+- Routes unclear or unsupported requests to clarification or human-support fallback.
+- Uses the authenticated customer ID supplied by the application, not an identity inferred by the LLM.
+
+### 8. Streamlit Customer Interface
 - Interactive customer-support chat interface.
 - Login and registration workflow.
 - Customer session management.
-- Conversation history.
+- Persistent conversation history.
 - New conversation functionality.
-- Order-related enquiries.
+- Order-related and policy-related enquiries.
 - AI provider and model information in the interface.
 
 ## Technology Stack
@@ -87,6 +96,9 @@ The assistant is instructed not to invent unsupported policy details. When the k
 | Sentence Transformers | Text embeddings |
 | all-MiniLM-L6-v2 | Embedding model |
 | RAG | Knowledge retrieval and grounded responses |
+| LangGraph | Stateful agent workflow orchestration |
+| Pytest | Automated testing |
+| pytest-cov / Coverage.py | Code coverage measurement |
 | Pydantic | Data validation support |
 | Git & GitHub | Version control |
 | VS Code | Development environment |
@@ -100,30 +112,27 @@ The application follows a modular architecture:
 3. **Agent Layer:** LLM interaction, Python tools and business-function execution.
 4. **Database Layer:** SQLite persistence, customer records, orders and conversations.
 5. **Knowledge Retrieval Layer:** ChromaDB indexing, embeddings and policy retrieval.
-6. **LLM Layer:** Ollama and Qwen3 4B for natural-language understanding and response generation.
+6. **Workflow Orchestration Layer:** LangGraph state, classification, conditional routing, order lookup, policy-query and fallback nodes.
+7. **LLM Layer:** Ollama and Qwen3 4B for natural-language understanding and response generation.
 
 ## AI Agent Workflow
 
-### Order Enquiry Workflow
+### LangGraph Workflow
 
-1. Customer logs in and submits an order enquiry.
-2. The application identifies the authenticated customer.
-3. Qwen3 4B interprets the request.
-4. The LLM requests the appropriate Python tool.
-5. Python executes the order lookup function.
-6. Customer ownership and order authorization are validated.
-7. The tool returns the verified order information.
-8. The LLM generates a customer-friendly response.
+1. The authenticated customer submits a message through Streamlit.
+2. The application passes the authenticated customer ID and query into LangGraph state.
+3. The classification node identifies the request intent and whether clarification is needed.
+4. Conditional routing sends the request to the relevant node:
+   - `ORDER_TRACKING` → order-tracking node.
+   - Policy and general-support intents → policy-query node using RAG.
+   - Unclear or unsupported intents → fallback node.
+5. The order-tracking node extracts the order ID and calls the Python lookup function with the authenticated customer ID.
+6. The lookup validates customer-to-order ownership before returning order details.
+7. The policy-query node retrieves policy chunks from ChromaDB and supplies the context to Qwen3 4B.
+8. If policy information is unavailable, the model response is empty, or an error occurs, the workflow can request human support.
+9. LangGraph returns the response and workflow metadata to the application.
 
-### Knowledge-Base Question Workflow
-
-1. Customer submits a policy-related question.
-2. The question is processed by the RAG retrieval workflow.
-3. Sentence Transformers generate the query embedding.
-4. ChromaDB retrieves relevant policy information.
-5. Retrieved knowledge is provided to the LLM.
-6. The LLM generates a response grounded in the available policy.
-7. If the knowledge base does not contain the answer, the customer is directed to human support.
+The current design is one coordinated customer-support workflow with classification, order-tracking, policy-query and fallback nodes. It should not be described as multiple independent autonomous agents.
 
 ## Project Structure
 
@@ -136,7 +145,13 @@ customer-support-ai-agent/
 │   ├── agent/
 │   │   ├── __init__.py
 │   │   ├── auth.py
-│   │   └── tools.py
+│   │   ├── intent_classifier.py
+│   │   ├── tools.py
+│   │   └── langgraph_agent/
+│   │       ├── __init__.py
+│   │       ├── nodes.py
+│   │       ├── state.py
+│   │       └── workflow.py
 │   │
 │   ├── database/
 │   │   ├── __init__.py
@@ -160,8 +175,11 @@ customer-support-ai-agent/
 ├── requirements.txt
 ├── .gitignore
 ├── README.md
-│
-└── test_*.py
+├── test_langgraph_nodes_edge_cases.py
+├── test_langgraph_rag.py
+├── test_langgraph_workflow.py
+├── test_langgraph_workflow_automated.py
+└── other test_*.py files
 ```
 
 Generated local database and vector-index files are excluded from Git using `.gitignore`.
@@ -250,21 +268,27 @@ The assistant should not invent policy details that are absent from the knowledg
 
 ## Testing and Validation
 
-The application has been tested through customer interactions and individual component tests.
+The application has been validated through manual Streamlit interactions, component-level tests and automated LangGraph workflow tests.
 
 | Test Area | Validation |
 |---|---|
-| Ollama integration | Local model connectivity and response generation |
-| Authentication | Registration and login |
-| Order lookup | Valid and invalid order IDs |
-| Order security | Customer ownership validation |
-| Database | Initialization and persistent records |
-| Chat history | Conversation and message persistence |
-| RAG | Policy indexing and retrieval |
-| Return policy | Correct retrieval of return conditions |
-| Refund policy | Correct retrieval of refund timelines |
-| Delivery policy | Retrieval of standard delivery information |
-| Unsupported policy | Human-support fallback for warranty questions |
+| LangGraph workflow | Classification, conditional routing and node execution |
+| Order lookup | Valid order, missing order ID and order-ID extraction |
+| Order security | Authenticated customer ID passed to the order lookup |
+| RAG workflow | Policy retrieval and grounded response path |
+| Unsupported policy | Escalation when retrieved context does not support an answer |
+| Error handling | RAG / LLM exception handling and empty model response |
+| Clarification | Unclear requests route to fallback without running RAG |
+| Unknown intent | Human-support fallback |
+| Classification | Rule-based classification without LLM fallback |
+
+### Latest LangGraph Automated Test Result
+
+- **13 automated tests passed.**
+- **100% statement coverage** for the `app.agent.langgraph_agent` package in the latest targeted test run.
+- Coverage in that run: `nodes.py` 100%, `state.py` 100%, `workflow.py` 100%, and `__init__.py` 100%.
+
+These figures apply specifically to the LangGraph package and the targeted test command; they are not a claim of 100% coverage for the entire application.
 
 ## Performance Observations
 
@@ -283,35 +307,38 @@ These are individual observations, not formal benchmark results or guaranteed re
 The current application is a working local prototype and is not yet a production-ready customer-support platform.
 
 Implemented:
-- Local LLM integration.
-- Customer authentication.
+- Local LLM integration with Ollama and Qwen3 4B.
+- Customer authentication and session management.
 - SQLite database persistence.
 - Conversation and message history.
 - Customer-specific order authorization.
-- Python tool calling.
-- RAG-based policy retrieval.
-- ChromaDB vector indexing.
+- Python business-function / tool calling.
+- RAG-based policy retrieval with ChromaDB.
+- LangGraph stateful workflow orchestration.
+- Intent classification and conditional routing.
+- Order-tracking, policy-query and fallback nodes.
+- Clarification and human-support escalation paths.
 - Streamlit customer interface.
-- Unsupported-policy fallback.
+- Automated LangGraph tests with 100% package-level statement coverage in the latest targeted run.
 
 Not yet established as production capabilities:
 - Public cloud deployment.
 - Production-grade monitoring and observability.
 - Formal load and scalability testing.
-- Comprehensive security audit.
+- Comprehensive independent security audit.
 - Production integrations with external order-management systems.
-- Multi-agent orchestration using LangGraph.
+- Live human-agent handoff integration.
+- Production-grade evaluation of retrieval relevance and answer quality.
 
 ## Future Enhancements
 
-1. Introduce specialized agents for order management, returns and refunds.
-2. Implement LangGraph-based agent orchestration.
-3. Add human-agent handoff and escalation management.
-4. Integrate external CRM and order-management systems.
-5. Add advanced evaluation for RAG retrieval quality and LLM response accuracy.
-6. Introduce application monitoring, logging and analytics.
-7. Implement secure cloud deployment.
-8. Add an administrative dashboard for customer-support operations.
+1. Improve retrieval relevance evaluation and add safeguards for low-confidence retrieved context.
+2. Integrate a real human-agent handoff and escalation-management system.
+3. Integrate external CRM and order-management systems.
+4. Add application monitoring, logging and analytics.
+5. Conduct formal load, scalability and security testing.
+6. Implement secure cloud deployment.
+7. Add an administrative dashboard for customer-support operations.
 
 ## Business Value
 
@@ -324,15 +351,6 @@ The project demonstrates how AI agents can support business operations by:
 - Protecting access to customer and order information.
 - Reducing manual effort for routine support activities.
 - Establishing a modular foundation for enterprise AI customer-service solutions.
-
-## Testing & Quality Assurance
-
-- 49 automated tests passed
-- 97% code coverage
-- Customer-level authorization testing
-- Database and RAG validation
-
-[View the complete Testing Report](TESTING_REPORT.md)
 
 ## Author
 
