@@ -18,3 +18,13 @@ __pycache__/
 
 # Generated vector database
 chroma_db/
+
+# Test and coverage reports
+.pytest_cache/
+.coverage
+htmlcov/
+
+# IDE and operating system files
+.vscode/
+.DS_Store
+Thumbs.db

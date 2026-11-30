@@ -15,6 +15,7 @@ from app.database.chat_repository import (
     get_all_conversations,
 )
 from app.database.init_db import initialize_database
+from app.agent.langgraph_agent.workflow import customer_support_graph
 # -----------------------------------------
 # RAG: KNOWLEDGE BASE INITIALIZATION
 # -----------------------------------------
@@ -338,7 +339,7 @@ elif "messages" not in st.session_state:
 # -----------------------------------------
 
 st.title("🤖 Customer Support AI Assistant")
-st.caption(f"Powered by {MODEL} | {MODEL_PROVIDER} | Python | SQLite")
+st.caption("Powered by LangGraph | Qwen3 4B | Ollama | Python | SQLite")
 st.markdown(
     f"Welcome, **{customer_name}**! Ask me about your order status "
     "or any general customer support question."
@@ -353,8 +354,8 @@ with st.sidebar:
     st.header("Customer Support")
     st.write(f"Signed in as: **{customer_name}**")
     st.write("AI Assistant: Connected")
-    st.write(f"Provider: {MODEL_PROVIDER}")
-    st.write(f"Model: {MODEL}")
+    st.write("Provider: Local Ollama via LangGraph")
+    st.write("Model: qwen3:4b")
     st.write("Database: SQLite")
 
     if st.button("Logout", use_container_width=True):
@@ -425,75 +426,15 @@ for message in st.session_state.messages:
 # 12. CUSTOMER INPUT
 # -----------------------------------------
 
-user_input = st.chat_input("Ask about your order...")
+user_input = st.chat_input("Ask about your order or support policies...")
 
 if user_input:
     conversation_id = st.session_state.conversation_id
-    # Retrieve policy context only for policy questions.
-    # Order lookups use the database tool and do not need vector search.
-    rag_context = ""
-    contains_order_id = bool(
-        re.search(r"\bORD[0-9A-Z-]+\b", user_input, re.IGNORECASE)
+
+    # Save and display the customer's message before invoking the workflow.
+    st.session_state.messages.append(
+        {"role": "user", "content": user_input}
     )
-
-    if not contains_order_id:
-        try:
-            search_knowledge_base = initialize_rag()
-            retrieved_chunks = search_knowledge_base(user_input, top_k=3)
-
-            if retrieved_chunks:
-                rag_context = "\n\n".join(retrieved_chunks)
-
-        except Exception:
-            st.warning(
-                "Policy knowledge search is temporarily unavailable."
-            )
-
-    # Deterministic guard: do not let the model guess about warranties.
-    # If the customer asks about a warranty and the retrieved policy text
-    # contains no warranty information, route the question to human support.
-    warranty_terms = ("warranty", "guarantee", "guaranteed")
-    asks_about_warranty = any(
-        term in user_input.lower() for term in warranty_terms
-    )
-    warranty_is_documented = any(
-        term in rag_context.lower() for term in warranty_terms
-    )
-
-    if asks_about_warranty and not warranty_is_documented:
-        answer = (
-            "The available knowledge base does not specify the warranty policy. "
-            "Please contact our human support team for confirmation."
-        )
-
-        st.session_state.messages.append(
-            {"role": "user", "content": user_input}
-        )
-        save_message(
-            conversation_id,
-            "user",
-            user_input,
-            customer_id
-        )
-
-        with st.chat_message("user"):
-            st.markdown(user_input)
-
-        with st.chat_message("assistant"):
-            st.markdown(answer)
-
-        st.session_state.messages.append(
-            {"role": "assistant", "content": answer}
-        )
-        save_message(
-            conversation_id,
-            "assistant",
-            answer,
-            customer_id
-        )
-        st.stop()
-    user_message = {"role": "user", "content": user_input}
-    st.session_state.messages.append(user_message)
     save_message(
         conversation_id,
         "user",
@@ -505,137 +446,57 @@ if user_input:
         st.markdown(user_input)
 
     # -------------------------------------
-    # 13. PROCESS CUSTOMER REQUEST
+    # 13. PROCESS REQUEST THROUGH LANGGRAPH
     # -------------------------------------
 
     with st.chat_message("assistant"):
-        with st.spinner("AI is processing your request..."):
+        with st.spinner("LangGraph is processing your request..."):
             try:
-                # Keep the system instructions and recent chat turns only.
-                # Long histories increase CPU inference time and can crowd the context.
-                conversation_history = st.session_state.messages
-                # Send only the system prompt and the latest three chat turns.
-                # This limits prompt processing while retaining short-term context.
-                messages_for_ai = (
-                    conversation_history[:1] + conversation_history[-6:]
-                    if len(conversation_history) > 7
-                    else conversation_history.copy()
-                )
-
-                if rag_context:
-                    messages_for_ai.insert(
-                        1,
-                        {
-                            "role": "system",
-                            "content": (
-                                "Relevant customer support policy information:\n\n"
-                                f"{rag_context}\n\n"
-                                "Use this information as the source of truth for "
-                                "policy-related questions. Do not invent, assume, or "
-                                "infer policy details. Missing information does not "
-                                "mean that a policy, product, service, or warranty does "
-                                "not exist. If the retrieved information does not "
-                                "explicitly answer the question, say that the information "
-                                "is unavailable and ask the customer to contact human "
-                                "support. For order-status questions, always use the "
-                                "check_order_status tool."
-                            ),
-                        },
-                    )
-
-                request_options = {
-                    "model": MODEL,
-                    "messages": messages_for_ai,
-                    **LOCAL_INFERENCE_OPTIONS,
+                initial_state = {
+                    "customer_id": customer_id,
+                    "customer_name": customer_name,
+                    "query": user_input,
+                    "intent": "",
+                    "needs_clarification": False,
+                    "tool_result": None,
+                    "response": "",
+                    "requires_human": False,
+                    "error": None,
                 }
 
-                # Policy questions do not need function definitions. Supplying
-                # tools only for explicit order IDs reduces unnecessary tool
-                # selection overhead on ordinary knowledge-base questions.
-                if contains_order_id:
-                    request_options["tools"] = tools
+                result = customer_support_graph.invoke(initial_state)
 
-                response = client.chat.completions.create(**request_options)
+                answer = (
+                    result.get("response")
+                    or "I could not generate a response. Please contact customer support."
+                )
 
-                response_message = response.choices[0].message
-                tool_calls = response_message.tool_calls or []
+                st.markdown(answer)
 
-                # Store an assistant message here only when the model requested tools.
-                # For a normal text response, the answer is appended once below.
-                if tool_calls:
-                    assistant_tool_message = {
-                        "role": "assistant",
-                        "content": response_message.content,
-                        "tool_calls": [
-                            {
-                                "id": tool_call.id,
-                                "type": "function",
-                                "function": {
-                                    "name": tool_call.function.name,
-                                    "arguments": tool_call.function.arguments,
-                                },
-                            }
-                            for tool_call in tool_calls
-                        ],
-                    }
-                    st.session_state.messages.append(assistant_tool_message)
-                    messages_for_ai.append(assistant_tool_message)
-                # ---------------------------------
-                # 14. EXECUTE REQUESTED TOOLS
-                # ---------------------------------
-
-                if tool_calls:
-                    for tool_call in tool_calls:
-                        tool_name = tool_call.function.name
-                        arguments = json.loads(tool_call.function.arguments or "{}")
-                        result = execute_tool(
-                            tool_name,
-                            arguments,
-                            customer_id
-                        )
-
-                        tool_message = {
-                            "role": "tool",
-                            "tool_call_id": tool_call.id,
-                            "content": json.dumps(result),
-                        }
-                        st.session_state.messages.append(tool_message)
-                        messages_for_ai.append(tool_message)
-                    # ---------------------------------
-                    # 15. GENERATE FINAL AI RESPONSE
-                    # ---------------------------------
-
-                    final_response = client.chat.completions.create(
-                        model=MODEL,
-                        messages=messages_for_ai,
-                        **LOCAL_INFERENCE_OPTIONS,
-                    )
-                    answer = (
-                        final_response.choices[0].message.content
-                        or "I could not generate a response."
-                    )
-                    st.session_state.messages.append(
-                        {"role": "assistant", "content": answer}
-                    )
-                else:
-                    answer = response_message.content or (
-                        "I could not generate a response."
-                    )
-                    st.session_state.messages.append(
-                        {"role": "assistant", "content": answer}
+                if result.get("requires_human"):
+                    st.info(
+                        "This request may require assistance from a human support agent."
                     )
 
+                if result.get("error"):
+                    st.warning(
+                        "The workflow encountered an issue. "
+                        "Please contact customer support if the problem continues."
+                    )
+
+                st.session_state.messages.append(
+                    {"role": "assistant", "content": answer}
+                )
                 save_message(
                     conversation_id,
                     "assistant",
                     answer,
                     customer_id
                 )
-                st.markdown(answer)
 
             except Exception as error:
-                st.error(f"Something went wrong: {error}")
+                st.error(f"Something went wrong while processing your request: {error}")
                 st.caption(
-                    "Your customer message was saved. "
-                    "Please check your Ollama connection and API configuration, then try again."
+                    "Your customer message was saved. Please check that Ollama, "
+                    "the knowledge base, and the LangGraph workflow are available."
                 )
